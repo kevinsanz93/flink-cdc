@@ -17,6 +17,7 @@
 
 package org.apache.flink.cdc.connectors.paimon.sink.v2;
 
+import org.apache.flink.cdc.common.annotation.VisibleForTesting;
 import org.apache.flink.runtime.state.StateInitializationContext;
 import org.apache.flink.runtime.state.StateSnapshotContext;
 import org.apache.flink.streaming.api.connector.sink2.CommittableMessage;
@@ -30,6 +31,7 @@ import org.apache.paimon.catalog.Catalog;
 import org.apache.paimon.flink.FlinkCatalogFactory;
 import org.apache.paimon.flink.sink.Committer;
 import org.apache.paimon.flink.sink.MultiTableCommittable;
+import org.apache.paimon.flink.sink.StateUtils;
 import org.apache.paimon.flink.sink.StoreMultiCommitter;
 import org.apache.paimon.flink.sink.state.OperatorBackendStateStore;
 import org.apache.paimon.manifest.WrappedManifestCommittable;
@@ -51,7 +53,9 @@ public class PreCommitOperator
                 BoundedOneInput {
     protected static final Logger LOGGER = LoggerFactory.getLogger(PreCommitOperator.class);
 
-    private final String commitUser;
+    private final String initialCommitUser;
+
+    private transient String commitUser;
 
     private final Options catalogOptions;
 
@@ -65,7 +69,7 @@ public class PreCommitOperator
     public PreCommitOperator(Options catalogOptions, String commitUser) {
         multiTableCommittables = new ArrayList<>();
         this.catalogOptions = catalogOptions;
-        this.commitUser = commitUser;
+        this.initialCommitUser = commitUser;
     }
 
     @Override
@@ -76,6 +80,9 @@ public class PreCommitOperator
     @Override
     public void initializeState(StateInitializationContext context) throws Exception {
         super.initializeState(context);
+        this.commitUser =
+                StateUtils.getSingleValueFromState(
+                        context, "commit_user_state", String.class, initialCommitUser);
         if (catalog == null) {
             this.catalog = FlinkCatalogFactory.createPaimonCatalog(catalogOptions);
             this.storeMultiCommitter =
@@ -153,5 +160,10 @@ public class PreCommitOperator
     @Override
     public void endInput() throws Exception {
         commitUpToCheckpoint(Long.MAX_VALUE);
+    }
+
+    @VisibleForTesting
+    String getCommitUser() {
+        return commitUser;
     }
 }
